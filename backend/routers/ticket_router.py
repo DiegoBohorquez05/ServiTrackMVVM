@@ -4,6 +4,7 @@ from typing import Optional
 from datetime import datetime
 from config.supabase import supabase
 from services.ai_service import generar_respuesta_contencion  # Importamos el microservicio de IA
+from agents.reactive_agent import AgenteReactivoCritico
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
@@ -37,26 +38,62 @@ def get_tickets(cliente_id: Optional[int] = None):
         except Exception as err:
             raise HTTPException(status_code=500, detail=str(err))
 
+agente_reactivo = AgenteReactivoCritico()
 @router.post("/")
 def create_ticket(ticket: TicketCreate):
     try:
+        # 0. Agente reactivo en la entrada: detecta severidad 'critico' (arriba de bajo/medio/alto)
+        evaluacion_reactiva = agente_reactivo.evaluar_entrada(
+            {
+                "titulo": ticket.titulo,
+                "descripcion": ticket.descripcion,
+                "categoria": ticket.categoria,
+                "prioridad": ticket.prioridad,
+            }
+        )
+
+        es_critico = evaluacion_reactiva["es_critico"]
+        prioridad_plataforma = "alto" if es_critico else ticket.prioridad
+
+        if es_critico:
+            agente_reactivo.notificar_incidente_critico(
+                {
+                    "titulo": ticket.titulo,
+                    "descripcion": ticket.descripcion,
+                    "categoria": ticket.categoria,
+                    "cliente_id": ticket.cliente_id,
+                    "prioridad_asignada": prioridad_plataforma,
+                }
+            )
+
         # 1. Invocamos al microservicio de la IA para generar la sugerencia inicial
         sugerencia_ia = generar_respuesta_contencion(
             titulo=ticket.titulo,
             descripcion=ticket.descripcion,
-            categoria=ticket.categoria
+            categoria=ticket.categoria,
         )
 
-        # 2. Guardamos el ticket con la sugerencia de la IA
+        historial_inicial = []
+        if es_critico:
+            historial_inicial.append(
+                {
+                    "evento": "ALERTA_REACTIVA_CRITICA",
+                    "severidad_interna": "critico",
+                    "prioridad_plataforma": prioridad_plataforma,
+                    "notificado": ["correo"],
+                }
+            )
+
+        # 2. Guardamos el ticket con la sugerencia de la IA (solo columnas existentes en Supabase)
         ticket_data = {
             "titulo": ticket.titulo,
             "descripcion": ticket.descripcion,
             "categoria": ticket.categoria,
-            "prioridad": ticket.prioridad,
+            "prioridad": prioridad_plataforma,
             "estado": "Abierto",
             "cliente_id": ticket.cliente_id,
-            "sugerencia_ia": sugerencia_ia,  # Guardamos la respuesta automática de la IA
-            "historial": []
+            "sugerencia_ia": sugerencia_ia,
+            "historial": historial_inicial,
         }
 
         response = supabase.table("tickets").insert(ticket_data).execute()
@@ -65,6 +102,8 @@ def create_ticket(ticket: TicketCreate):
 
         return {"message": "Ticket creado exitosamente", "ticket": response.data[0]}
 
+    except HTTPException:
+        raise
     except Exception as e:
         print("Error al crear ticket:", str(e))
         raise HTTPException(status_code=500, detail=str(e))
