@@ -31,6 +31,7 @@ Creación de reportes categorizados (hardware, software, redes, seguridad) con n
 Historial Trazable (JSONB): Cada actualización, comentario o cambio de estado se registra cronológicamente dentro de un objeto JSON en la base de datos.
 
 Asistencia con IA (sugerencia_ia): Al registrar una incidencia, el sistema procesa la descripción para ofrecer una recomendación automatizada de diagnóstico y solución.
+ACTUALIZACIÓN — 26 de noviembre de 2026: Se integró un agente reactivo en el flujo de creación de tickets (estímulo → condición → acción) que intercepta y evalúa cada solicitud antes del procesamiento deliberativo. Al recibir un nuevo ticket, el agente analiza el título, la descripción y la categoría asignada en busca de patrones o palabras clave críticas (como "caída total" o "servidor caído"). Cuando detecta un incidente grave, escala automáticamente la prioridad visible en la plataforma a "Alto", registra internamente la severidad "Crítico" en el historial del backend y dispara de forma inmediata una alerta por correo electrónico al ingeniero responsable para garantizar atención prioritaria.
 
 Monitoreo y Alertas (Prometheus & PagerDuty)
 
